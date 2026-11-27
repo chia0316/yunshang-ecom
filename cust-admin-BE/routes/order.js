@@ -352,11 +352,7 @@ router.post('/', authenticate, async (req, res) => {
     let discountAmount = 0;
     let appliedCouponCode = null;
     if (couponCode) {
-      const subtotal = orderDetails_list.reduce(
-        (sum, item) => sum + Number(item.price) * item.quantity,
-        0
-      );
-      const result = await resolveCoupon(couponCode, subtotal);
+      const result = await resolveCoupon(couponCode, orderDetails_list);
       if (result.error) {
         return res.status(400).json({ error: result.error });
       }

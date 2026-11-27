@@ -52,6 +52,21 @@ Coupon.init(
       type: DataTypes.ENUM('public', 'exclusive'),
       allowNull: false,
       defaultValue: 'public'
+    },
+    // Empty on both (the default, and every pre-existing coupon's implicit
+    // state) means storewide — exactly today's behavior. Non-empty means
+    // the discount only ever computes against cart/order lines matching
+    // one of these categories OR one of these specific products (OR, not
+    // AND — see utils/coupons.js resolveCoupon for why).
+    applicable_category_ids: {
+      type: DataTypes.ARRAY(DataTypes.INTEGER),
+      allowNull: false,
+      defaultValue: []
+    },
+    applicable_product_ids: {
+      type: DataTypes.ARRAY(DataTypes.INTEGER),
+      allowNull: false,
+      defaultValue: []
     }
   },
   {

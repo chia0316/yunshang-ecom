@@ -9,7 +9,8 @@ import type { AvailableCoupon } from '../lib/types';
 
 const describeCoupon = (c: AvailableCoupon) => {
   const amount = c.discount_type === 'percent' ? `${c.discount_value}% off` : `$${c.discount_value.toFixed(2)} off`;
-  return c.min_order_amount ? `${amount} orders $${c.min_order_amount.toFixed(2)}+` : amount;
+  const base = c.min_order_amount ? `${amount} orders $${c.min_order_amount.toFixed(2)}+` : amount;
+  return c.scope_label ? `${base} on ${c.scope_label}` : base;
 };
 
 const CartPage: React.FC = () => {
@@ -26,7 +27,7 @@ const CartPage: React.FC = () => {
 
   const subtotal = state.total;
   const freeDeliveryThreshold = useFreeDeliveryThreshold();
-  const { coupon, error: couponError } = useAppliedCoupon(state.couponCode, subtotal);
+  const { coupon, error: couponError } = useAppliedCoupon(state.couponCode, state.items);
   const discountAmount = coupon?.discountAmount || 0;
   const shipping = subtotal >= freeDeliveryThreshold ? 0 : 50;
   const total = Math.max(subtotal + shipping - discountAmount, 0);
@@ -242,7 +243,10 @@ const CartPage: React.FC = () => {
 
             {discountAmount > 0 && (
               <div className="flex justify-between text-green-600">
-                <span>Discount ({coupon?.code})</span>
+                <span>
+                  Discount ({coupon?.code}
+                  {coupon?.scopeLabel ? ` · ${coupon.scopeLabel}` : ''})
+                </span>
                 <span className="font-medium">-${discountAmount.toFixed(2)}</span>
               </div>
             )}

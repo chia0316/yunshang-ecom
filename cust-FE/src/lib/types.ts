@@ -64,6 +64,8 @@ export interface AvailableCoupon {
   min_order_amount: number | null;
   remaining_uses: number | null;
   expires_at: string | null;
+  // null for a storewide coupon; e.g. "Sofas" when scoped to a category.
+  scope_label: string | null;
 }
 
 export interface DeliverySlot {

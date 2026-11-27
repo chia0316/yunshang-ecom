@@ -164,6 +164,8 @@ export interface Coupon {
   expires_at: string | null;
   is_active: boolean;
   visibility: "public" | "exclusive";
+  applicable_category_ids: number[];
+  applicable_product_ids: number[];
   createdAt: string;
 }
 

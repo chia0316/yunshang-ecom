@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -38,7 +39,8 @@ import {
 import { Pagination } from "@/components/ui/pagination";
 import { apiFetch } from "@/lib/api";
 import { useConfirm } from "@/components/confirm-provider";
-import type { Coupon } from "@/lib/types";
+import { ProductPickerDialog } from "@/components/coupons/product-picker-dialog";
+import type { Coupon, Category, Product } from "@/lib/types";
 
 const PAGE_SIZE = 20;
 
@@ -50,6 +52,8 @@ const emptyForm = {
   max_uses: "",
   expires_at: "",
   visibility: "public" as "public" | "exclusive",
+  applicable_category_ids: [] as number[],
+  applicable_product_ids: [] as number[],
 };
 
 export default function CouponsPage() {
@@ -63,6 +67,16 @@ export default function CouponsPage() {
   const [editing, setEditing] = useState<Coupon | null>(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  // Names for the chip row — keyed by id so re-opening the picker or
+  // editing a different coupon doesn't need a second round-trip for ids
+  // already resolved this session.
+  const [productNames, setProductNames] = useState<Map<number, string>>(new Map());
+
+  useEffect(() => {
+    apiFetch<Category[]>("/api/category", { auth: false }).then(setCategories);
+  }, []);
 
   const loadCoupons = () => {
     setLoading(true);
@@ -101,7 +115,27 @@ export default function CouponsPage() {
       max_uses: coupon.max_uses !== null ? String(coupon.max_uses) : "",
       expires_at: coupon.expires_at ? coupon.expires_at.slice(0, 10) : "",
       visibility: coupon.visibility,
+      applicable_category_ids: coupon.applicable_category_ids || [],
+      applicable_product_ids: coupon.applicable_product_ids || [],
     });
+    // Resolve names for the chip row — ids not already cached from a prior
+    // picker session this page load.
+    const missing = (coupon.applicable_product_ids || []).filter((id) => !productNames.has(id));
+    if (missing.length > 0) {
+      Promise.all(
+        missing.map((id) =>
+          apiFetch<Product>(`/api/products/single/${id}`).catch(() => null)
+        )
+      ).then((results) => {
+        setProductNames((prev) => {
+          const next = new Map(prev);
+          results.forEach((p) => {
+            if (p) next.set(p.id, p.name);
+          });
+          return next;
+        });
+      });
+    }
     setDialogOpen(true);
   };
 
@@ -116,6 +150,8 @@ export default function CouponsPage() {
         max_uses: form.max_uses ? Number(form.max_uses) : null,
         expires_at: form.expires_at || null,
         visibility: form.visibility,
+        applicable_category_ids: form.applicable_category_ids,
+        applicable_product_ids: form.applicable_product_ids,
       };
       if (editing) {
         const { code: _code, ...updates } = payload;
@@ -190,6 +226,7 @@ export default function CouponsPage() {
             <TableRow>
               <TableHead>Code</TableHead>
               <TableHead>Discount</TableHead>
+              <TableHead>Scope</TableHead>
               <TableHead>Min Order</TableHead>
               <TableHead>Usage</TableHead>
               <TableHead>Expires</TableHead>
@@ -201,13 +238,13 @@ export default function CouponsPage() {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                <TableCell colSpan={9} className="text-center text-muted-foreground">
                   Loading...
                 </TableCell>
               </TableRow>
             ) : coupons.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                <TableCell colSpan={9} className="text-center text-muted-foreground">
                   No coupons yet.
                 </TableCell>
               </TableRow>
@@ -219,6 +256,23 @@ export default function CouponsPage() {
                     {coupon.discount_type === "percent"
                       ? `${Number(coupon.discount_value)}%`
                       : `$${Number(coupon.discount_value).toFixed(2)}`}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {(() => {
+                      const catCount = coupon.applicable_category_ids?.length || 0;
+                      const prodCount = coupon.applicable_product_ids?.length || 0;
+                      if (catCount === 0 && prodCount === 0) {
+                        return <span className="text-muted-foreground">Storewide</span>;
+                      }
+                      const catNames = coupon.applicable_category_ids
+                        .map((id) => categories.find((c) => c.id === id)?.name)
+                        .filter(Boolean)
+                        .join(", ");
+                      const parts = [];
+                      if (catNames) parts.push(catNames);
+                      if (prodCount > 0) parts.push(`${prodCount} item${prodCount === 1 ? "" : "s"}`);
+                      return parts.join(" + ");
+                    })()}
                   </TableCell>
                   <TableCell>
                     {coupon.min_order_amount ? `$${Number(coupon.min_order_amount).toFixed(2)}` : "—"}
@@ -276,12 +330,17 @@ export default function CouponsPage() {
         onPageChange={setPage}
       />
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
+      {/* The shared Dialog primitive hardcodes z-50 on both its overlay and
+          content with no override hook, so two simultaneously-open Dialogs
+          (this one + the product picker) can't reliably stack — hide this
+          one while the picker is open instead of layering them. `form`
+          state is untouched, so it reappears exactly as left. */}
+      <Dialog open={dialogOpen && !pickerOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="flex max-h-[85vh] flex-col">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit coupon" : "Add coupon"}</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-4 py-2">
+          <div className="grid flex-1 auto-rows-min gap-4 overflow-y-auto py-2 pr-1 min-h-0">
             <div className="grid gap-2">
               <Label htmlFor="coupon-code">Code *</Label>
               <Input
@@ -316,8 +375,19 @@ export default function CouponsPage() {
                   id="coupon-value"
                   type="number"
                   min="0"
+                  max={form.discount_type === "percent" ? "100" : undefined}
+                  step={form.discount_type === "percent" ? "1" : "0.01"}
                   value={form.discount_value}
-                  onChange={(e) => setForm({ ...form, discount_value: e.target.value })}
+                  onChange={(e) => {
+                    // Percent discounts are whole numbers only (10%, not
+                    // 9.5%) — strip anything but digits as the user types,
+                    // rather than silently rounding after the fact. Fixed
+                    // dollar amounts still allow cents.
+                    const raw = e.target.value;
+                    const value =
+                      form.discount_type === "percent" ? raw.replace(/[^\d]/g, "") : raw;
+                    setForm({ ...form, discount_value: value });
+                  }}
                 />
                 <p className="text-xs text-muted-foreground">
                   Use 0 for a tracking-only code (e.g. per influencer/agent) —
@@ -378,6 +448,61 @@ export default function CouponsPage() {
                 onChange={(e) => setForm({ ...form, expires_at: e.target.value })}
               />
             </div>
+
+            <div className="grid gap-2 border-t pt-4">
+              <Label>Applies to</Label>
+              <p className="text-xs text-muted-foreground">
+                Leave everything unchecked to apply this coupon storewide, same as today.
+                Otherwise the discount only computes against matching categories and/or
+                products — the rest of the cart is untouched.
+              </p>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
+                {categories.map((cat) => (
+                  <label key={cat.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={form.applicable_category_ids.includes(cat.id)}
+                      onCheckedChange={(checked) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          applicable_category_ids: checked
+                            ? [...prev.applicable_category_ids, cat.id]
+                            : prev.applicable_category_ids.filter((id) => id !== cat.id),
+                        }))
+                      }
+                    />
+                    {cat.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-2">
+              <Label>Specific products</Label>
+              {form.applicable_product_ids.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {form.applicable_product_ids.map((id) => (
+                    <Badge key={id} variant="outline" className="gap-1">
+                      {productNames.get(id) || `#${id}`}
+                      <button
+                        type="button"
+                        className="ml-1 text-muted-foreground hover:text-foreground"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            applicable_product_ids: prev.applicable_product_ids.filter((pid) => pid !== id),
+                          }))
+                        }
+                      >
+                        ×
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+              <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setPickerOpen(true)}>
+                Browse products…
+              </Button>
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>
@@ -392,6 +517,20 @@ export default function CouponsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ProductPickerDialog
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        initialSelectedIds={form.applicable_product_ids}
+        onDone={(ids, products) => {
+          setForm((prev) => ({ ...prev, applicable_product_ids: ids }));
+          setProductNames((prev) => {
+            const next = new Map(prev);
+            products.forEach((p) => next.set(p.id, p.name));
+            return next;
+          });
+        }}
+      />
     </div>
   );
 }

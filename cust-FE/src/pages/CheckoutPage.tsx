@@ -107,7 +107,7 @@ const CheckoutPage: React.FC = () => {
   const subtotal = state.total;
   const freeDeliveryThreshold = useFreeDeliveryThreshold();
   const company = useCompanySettings();
-  const { coupon } = useAppliedCoupon(state.couponCode, subtotal);
+  const { coupon } = useAppliedCoupon(state.couponCode, state.items);
   const discountAmount = coupon?.discountAmount || 0;
   const shipping = subtotal >= freeDeliveryThreshold ? 0 : 50;
   const total = Math.max(subtotal + shipping - discountAmount, 0);
@@ -861,7 +861,10 @@ const CheckoutPage: React.FC = () => {
 
               {discountAmount > 0 && (
                 <div className="flex justify-between text-green-600">
-                  <span>Discount ({coupon?.code})</span>
+                  <span>
+                    Discount ({coupon?.code}
+                    {coupon?.scopeLabel ? ` · ${coupon.scopeLabel}` : ''})
+                  </span>
                   <span className="font-medium">-${discountAmount.toFixed(2)}</span>
                 </div>
               )}
